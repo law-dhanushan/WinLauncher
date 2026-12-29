@@ -1,0 +1,21 @@
+[package]
+name = "launcher_core"
+version = "1.0.0"
+edition = "2021"
+description = "High-efficiency Rust core engine for MetroRust Windows 10 Mobile Android Launcher"
+
+[lib]
+name = "launcher_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = "0.21.1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
