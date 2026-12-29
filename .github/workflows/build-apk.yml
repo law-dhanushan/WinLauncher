@@ -1,0 +1,79 @@
+name: Build MetroRust Launcher APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Locate project folders
+        run: |
+          ANDROID_FILE=$(find . -maxdepth 5 -name 'settings.gradle.kts' | head -n 1)
+          RUST_FILE=$(find . -maxdepth 5 -name 'Cargo.toml' | head -n 1)
+          if [ -z "$ANDROID_FILE" ] || [ -z "$RUST_FILE" ]; then
+            echo "Error: Could not find android or rust folders in this repository."
+            exit 1
+          fi
+          echo "ANDROID_DIR=$(dirname "$ANDROID_FILE")" >> $GITHUB_ENV
+          echo "RUST_DIR=$(dirname "$RUST_FILE")" >> $GITHUB_ENV
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Rust toolchain & Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - name: Run Rust unit tests
+        working-directory: ${{ env.RUST_DIR }}
+        run: cargo test
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Configure Android NDK
+        run: |
+          if [ -n "$ANDROID_NDK_LATEST_HOME" ] && [ -d "$ANDROID_NDK_LATEST_HOME" ]; then
+            echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> $GITHUB_ENV
+          else
+            yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+            $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;27.2.12479018"
+            echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> $GITHUB_ENV
+          fi
+
+      - name: Compile Rust core library
+        working-directory: ${{ env.RUST_DIR }}
+        run: |
+          cargo ndk \
+            -t arm64-v8a \
+            -t armeabi-v7a \
+            --platform 26 \
+            -o ../../android/app/src/main/jniLibs \
+            build --release
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Build optimized Release APK
+        working-directory: ${{ env.ANDROID_DIR }}
+        run: gradle assembleRelease
+
+      - name: Upload MetroRust APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MetroRust-Launcher-APK
+          path: ${{ env.ANDROID_DIR }}/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
